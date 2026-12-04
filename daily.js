@@ -6,7 +6,7 @@
      Сб — практика по неделе (Sensible Sentences, идиомы в контексте, слово по определению);
      Вс — Words in Context + накопительное повторение прошлых недель.
    Страница дня — обычный тест движка (id daily-YYYY-MM-DD), поэтому работают проверка, банк ошибок и отчёт для ИИ.
-   Данные: decks/en_words.js (слова и переводы), decks/en_daily_*.js (тексты, предложения, определения, идиомы). */
+   Данные: english_workbooks/tasks.js (daily_book.js); встроенный режим ниже — запасной, если EN_WORDS задан. */
 
 const DAILY_START = '2026-11-30';
 const DAILY_V = 3; // версия генератора: при изменении страницы дней пересобираются
@@ -17,7 +17,7 @@ const DOW_KIND = ['День 1', 'День 2', 'День 3', 'День 4', 'Revie
 const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 function dailyInfo(date) {
   const idx = dayDiff(DAILY_START, date);
-  const total = (window.EN_WORDS || { weeks: [] }).weeks.length || 1;
+  const total = (typeof hasBook === 'function' && hasBook() ? bookWeekCount() : (window.EN_WORDS || { weeks: [] }).weeks.length) || 1;
   const cycle = Math.floor(idx / 7 / total);
   return { date, idx, week: Math.floor(idx / 7) % total, absWeek: Math.floor(idx / 7), cycle, dow: ((idx % 7) + 7) % 7 };
 }
@@ -106,6 +106,7 @@ function ownSentences(id, words) {
 }
 
 function buildDailyTest(date) {
+  if (hasBook()) return buildBookTest(date);
   const info = dailyInfo(date);
   const week = dailyWeek(info.week);
   const seed = 'd' + date;
@@ -221,8 +222,9 @@ async function openDaily(date) {
   if (date < DAILY_START) date = DAILY_START;
   const id = 'daily-' + date;
   let rec = store.get(id);
-  if (!rec || rec.v !== DAILY_V) {
-    rec = { id, lang: 'en', daily: date, v: DAILY_V, created: nowIso(), parent_id: null, root_id: id, test: buildDailyTest(date) };
+  const ver = DAILY_V + (hasBook() ? '-tasks1' : '');
+  if (!rec || rec.v !== ver) {
+    rec = { id, lang: 'en', daily: date, v: ver, created: nowIso(), parent_id: null, root_id: id, test: buildDailyTest(date) };
     DB.write('test:' + id, rec);
     if (!store.ids().includes(id)) DB.write('tests', [...store.ids(), id]);
   }
@@ -241,15 +243,15 @@ function dailyHeader(date) {
     const future = d > today;
     const pct = best['daily-' + d];
     return h('button', { class: 'day-pill' + (d === date ? ' on' : '') + (future ? ' future' : ''), disabled: future || d < DAILY_START, onclick: () => go(d) },
-      h('b', null, s), h('span', null, DOW_KIND[k]), h('span', { class: 'pct ' + pctClass(pct) }, pct == null ? (future ? '🔒' : '·') : pct + '%'));
+      h('b', null, s), h('span', null, (hasBook() ? BOOK_KIND : DOW_KIND)[k]), h('span', { class: 'pct ' + pctClass(pct) }, pct == null ? (future ? '🔒' : '·') : pct + '%'));
   }));
-  const total = window.EN_WORDS.weeks.length;
+  const total = hasBook() ? bookWeekCount() : window.EN_WORDS.weeks.length;
   return h('div', { class: 'card daily-head' },
     h('div', { class: 'row', style: 'margin:0' },
       h('button', { class: 'btn sm', disabled: date <= DAILY_START, onclick: () => go(addDays(date, -1)) }, '‹ Вчера'),
       h('div', { style: 'flex:1;text-align:center' },
         h('b', null, `${DOW_RU[info.dow]}, ${fmtLong(date)}`),
-        h('div', { class: 'small muted' }, `Неделя ${info.week + 1} из ${total}${info.cycle ? ` (круг ${info.cycle + 1})` : ''} · ${info.dow < 4 ? `день ${info.dow + 1}: 5 новых слов + идиома` : info.dow === 4 ? 'Review: вся неделя' : info.dow === 5 ? 'практика по неделе' : 'Words in Context и повторение прошлых недель'}`)),
+        h('div', { class: 'small muted' }, `${hasBook() ? bookWeekTitle(info.week) + ` (${info.week + 1} из ${total})` : `Неделя ${info.week + 1} из ${total}`}${info.cycle ? ` (круг ${info.cycle + 1})` : ''} · ${hasBook() && info.dow >= 4 ? BOOK_DESC[info.dow] : info.dow < 4 ? `день ${info.dow + 1}: 5 новых слов + идиома` : info.dow === 4 ? 'Review: вся неделя' : info.dow === 5 ? 'практика по неделе' : 'Words in Context и повторение прошлых недель'}`)),
       date !== today ? h('button', { class: 'btn sm primary', onclick: () => go(today) }, 'Сегодня') : null,
       h('button', { class: 'btn sm', disabled: addDays(date, 1) > today, onclick: () => go(addDays(date, 1)) }, 'Завтра ›')),
     strip,

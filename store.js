@@ -83,7 +83,7 @@ const store = {
   listTests(lang) {
     const byTest = {};
     for (const a of store.attempts()) (byTest[a.test_id] = byTest[a.test_id] || []).push(a);
-    return store.ids().map(store.get).filter((r) => r && langOf(r) === lang).map((rec) => {
+    return store.ids().map(store.get).filter((r) => r && langOf(r) === lang && !r.daily).map((rec) => {
       const meta = (rec.test && rec.test.meta) || {};
       const pcts = (byTest[rec.id] || []).map((t) => t.pct || 0);
       return {
@@ -97,7 +97,7 @@ const store = {
 
   langCounts() {
     const c = {};
-    for (const id of store.ids()) { const r = store.get(id); if (r) c[langOf(r)] = (c[langOf(r)] || 0) + 1; }
+    for (const id of store.ids()) { const r = store.get(id); if (r && !r.daily) c[langOf(r)] = (c[langOf(r)] || 0) + 1; }
     return c;
   },
 

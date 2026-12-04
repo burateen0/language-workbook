@@ -606,6 +606,7 @@ async function route() {
   try {
     if (m) await openTest(m[1]);
     else if (location.hash.startsWith('#cards')) renderCards();
+    else if (location.hash.startsWith('#daily')) await openDaily((location.hash.match(/daily=(\d{4}-\d{2}-\d{2})/) || [])[1]);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -686,21 +687,6 @@ function reviewPrompt(level, nextRound) {
 }
 
 /* ================================================================ HOME */
-/* учебники из topics.js + недельные курсы слов (decks/*.js) */
-function homeCourses(lang) {
-  const weekly = coursesFor(lang).map((c) => ({
-    id: c.id, title: c.title, level: c.level, kind: 'words', weekly: c,
-    units: c.weeks.map((w) => ({ title: `Неделя ${w.n}: ${weekCards(c, w.n - 1).filter((x) => !x.idiom).slice(0, 4).map((x) => x.w).join(', ')}…` })),
-  }));
-  return [...((window.COURSES || {})[lang] || []), ...weekly];
-}
-function unitTopic(c, i) {
-  const u = c.units[i], n = (c.start || 1) + i;
-  if (c.kind === 'words') return `слова недели ${n} курса «${c.title}»: ${weekCards(c.weekly, i).map((x) => x.w).join(', ')} — используй все эти слова в тексте и заданиях`;
-  if (c.kind === 'course') return `${u.topic} (урок ${n} «${u.title}», ${c.title}; задания в духе урока, не копируй учебник)`;
-  return `${u.title} (юнит ${n} учебника ${c.title}; подбери лексику в духе юнита, не копируй упражнения)`;
-}
-
 async function renderHome() {
   stopTimer();
   S.test = null;
@@ -708,7 +694,8 @@ async function renderHome() {
   const dueN = dueCards(TL.code).length;
   $('#topbar-center').replaceChildren(
     h('a', { class: 'btn sm on', href: '#' }, '📝 Тесты'),
-    h('a', { class: 'btn sm', href: '#cards' }, `🗂 Карточки${dueN ? ` · ${dueN}` : ''}`));
+    h('a', { class: 'btn sm', href: '#cards' }, `🗂 Карточки${dueN ? ` · ${dueN}` : ''}`),
+    h('a', { class: 'btn sm', href: '#daily' }, '📅 Слова дня · EN'));
   document.title = `Language Workbook — ${TL.name}`;
   S.init = await api('/api/init?lang=' + TL.code);
   const { tests, stats, bank_count: bankCount, done_topics: doneTopics, counts } = S.init;
@@ -728,49 +715,20 @@ async function renderHome() {
   const focusInp = h('input', { class: 'txt', placeholder: 'auto — ИИ сам выберет 2–3 темы из текста', value: p.focus });
   const chipsBox = h('div', { class: 'chips' });
 
-  /* --- объём, учебник, лексическая тема */
+  /* --- объём и лексическая тема */
   const sizeSel = h('select', { class: 'sel' }, Object.entries(SIZES).map(([k, z]) => h('option', { value: k, selected: k === (SIZES[settings.size] ? settings.size : 'short') }, z.label)));
   sizeSel.addEventListener('change', () => { settings.size = sizeSel.value; saveSettings(); });
-  const topicInp = h('input', { class: 'txt', placeholder: 'по тексту — или выберите тему / юнит учебника', value: p.topic || '' });
+  const topicInp = h('input', { class: 'txt', placeholder: 'по тексту — или выберите тему ниже', value: p.topic || '' });
   const topicChips = h('div', { class: 'chips' });
-  const courses = homeCourses(TL.code);
-  const courseSel = h('select', { class: 'sel' }, h('option', { value: '' }, '— без учебника —'),
-    courses.map((c) => h('option', { value: c.id, selected: c.id === p.course }, `${c.title} · ${c.level}`)));
-  const unitSel = h('select', { class: 'sel' });
-  const fillUnits = () => {
-    const c = courses.find((x) => x.id === courseSel.value);
-    unitSel.hidden = !c;
-    unitSel.replaceChildren(h('option', { value: '' }, c && c.kind === 'words' ? 'неделя…' : 'юнит / урок…'),
-      ...(c ? c.units.map((u, i) => h('option', { value: i, selected: p.course === c.id && p.unit === i }, `${(c.start || 1) + i}. ${u.title}`)) : []));
-  };
   const renderTopicChips = () => {
     const list = (isZh() ? TOPICS.hsk : TOPICS.cefr)[p.level] || [];
     topicChips.replaceChildren(...list.map((tp) => h('button', { class: 'chip btnlike' + (topicInp.value === tp ? ' on' : ''), onclick: () => {
       topicInp.value = topicInp.value === tp ? '' : tp; p.topic = topicInp.value; saveSettings(); renderTopicChips();
     } }, tp)));
   };
-  courseSel.addEventListener('change', () => {
-    p.course = courseSel.value; p.unit = null;
-    const c = courses.find((x) => x.id === p.course);
-    if (c && TL.levels.includes(c.level) && c.level !== p.level) { p.level = c.level; levelSel.value = c.level; renderChips(); renderTopicChips(); }
-    saveSettings(); fillUnits();
-  });
-  unitSel.addEventListener('change', () => {
-    const c = courses.find((x) => x.id === courseSel.value);
-    if (!c || unitSel.value === '') return;
-    const i = +unitSel.value, u = c.units[i];
-    p.unit = i;
-    if (c.kind === 'grammar') {
-      focusInp.value = `${u.grammar} (${c.title}, unit ${(c.start || 1) + i})`; p.focus = focusInp.value; renderChips();
-    } else {
-      topicInp.value = unitTopic(c, i); p.topic = topicInp.value;
-      if (u.grammar) { focusInp.value = u.grammar; p.focus = u.grammar; renderChips(); }
-    }
-    saveSettings(); renderTopicChips();
-  });
   topicInp.addEventListener('input', () => { p.topic = topicInp.value; saveSettings(); renderTopicChips(); });
   const draftKey = 'draft:' + TL.code;
-  const article = h('textarea', { class: 'big prose', placeholder: `Вставьте текст статьи / главы книги — на ${TL.name.toLowerCase().replace(/ий$/, 'ом')} или на русском. ИИ адаптирует его под ваш уровень.\nМожно оставить пустым, если выбрана тема или юнит учебника — тогда ИИ напишет текст сам.`, value: LS.get(draftKey, TL.code === 'en' ? LS.get('draftArticle', '') : '') });
+  const article = h('textarea', { class: 'big prose', placeholder: `Вставьте текст статьи / главы книги — на ${TL.name.toLowerCase().replace(/ий$/, 'ом')} или на русском. ИИ адаптирует его под ваш уровень.\nМожно оставить пустым, если выбрана лексическая тема — тогда ИИ напишет текст сам.`, value: LS.get(draftKey, TL.code === 'en' ? LS.get('draftArticle', '') : '') });
   const wc = h('span', { class: 'muted small' });
   const updWc = () => {
     const n = countHanzi(article.value);
@@ -794,7 +752,7 @@ async function renderHome() {
   };
   levelSel.addEventListener('change', () => { p.level = levelSel.value; saveSettings(); renderChips(); renderTopicChips(); });
   focusInp.addEventListener('input', () => { p.focus = focusInp.value; saveSettings(); renderChips(); });
-  renderChips(); renderTopicChips(); fillUnits();
+  renderChips(); renderTopicChips();
 
   const copyGen = async () => {
     const text = article.value.trim();
@@ -858,9 +816,7 @@ async function renderHome() {
         h('p', { class: 'sub' }, `Промт, уровень (${TL.levelSystem}), грамматика и текст собираются в одно сообщение для ИИ.`),
         h('div', { class: 'row' },
           h('label', { class: 'field', style: `width:${isZh() ? 190 : 110}px` }, 'Уровень', levelSel),
-          h('label', { class: 'field', style: 'width:200px' }, 'Объём теста', sizeSel),
-          h('label', { class: 'field', style: 'flex:1;min-width:220px' }, 'Учебник (необязательно)', courseSel)),
-        h('div', { class: 'row' }, unitSel),
+          h('label', { class: 'field', style: 'width:200px' }, 'Объём теста', sizeSel)),
         h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:1' }, 'Лексическая тема', topicInp)),
         h('details', { class: 'chips-box' }, h('summary', { class: 'small muted' }, `Темы уровня ${p.level}`), topicChips),
         h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:1' }, 'Грамматический фокус (через ;)', focusInp)),
@@ -1021,7 +977,7 @@ function renderTest() {
   if (t.review && (t.review.summary || (t.review.items || []).length)) tabs.push(['Разбор ошибок', renderReview(t.review)]);
   if (t.text && t.text.paragraphs.length) tabs.push([isZh() ? '课文 Текст' : 'Текст', renderArticle(t)]);
   if (t.vocabulary.length) tabs.push([`${isZh() ? '生词 ' : ''}Словарь (${t.vocabulary.length})`, renderVocab(t.vocabulary, meta.title)]);
-  if (t.grammar_notes.length) tabs.push([isZh() ? '语法 Грамматика' : 'Грамматика', renderGrammar(t.grammar_notes)]);
+  if (t.grammar_notes.length) tabs.push([meta.notes_title || (isZh() ? '语法 Грамматика' : 'Грамматика'), renderGrammar(t.grammar_notes)]);
 
   let side = null;
   if (tabs.length) {
@@ -1042,10 +998,11 @@ function renderTest() {
     sec.tasks.forEach((task) => main.append(renderTask(task, sec)));
   });
 
+  const daily = S.rec && S.rec.daily;
   const nextArea = h('textarea', { class: 'big', id: 'next-json', placeholder: 'Вставьте сюда ответ ИИ с JSON для повторения…' });
   const nextErr = h('div');
   const nextRound = (meta.round || 1) + 1;
-  main.append(h('div', { class: 'card next-box', id: 'next-box' },
+  if (!daily) main.append(h('div', { class: 'card next-box', id: 'next-box' },
     h('h2', null, `Следующий раунд (${nextRound}): JSON для повторения`),
     h('p', { class: 'sub' }, 'После проверки ваши ошибки окажутся в буфере обмена. Отправьте их ИИ, а его ответ (разбор + JSON) вставьте сюда.'),
     nextArea, nextErr,
@@ -1069,7 +1026,14 @@ function renderTest() {
     h('summary', null, `⚠ Замечания к JSON (${S.warnings.length}) — некоторые ответы могут проверяться неточно`),
     h('ul', null, S.warnings.map((w) => h('li', null, w)))) : null;
 
-  $('#view').replaceChildren(...[head, warn].filter(Boolean), h('div', { class: 'test-layout' + (side ? ' with-side' : '') }, side, main));
+  $('#view').replaceChildren(...[daily ? dailyHeader(daily) : head, warn].filter(Boolean), h('div', { class: 'test-layout' + (side ? ' with-side' : '') }, side, main));
+  if (daily) {
+    $('#topbar-center').replaceChildren(
+      h('a', { class: 'btn sm', href: '#' }, '📝 Тесты'),
+      h('a', { class: 'btn sm', href: '#cards' }, '🗂 Карточки'),
+      h('a', { class: 'btn sm on', href: '#daily' }, '📅 Слова дня · EN'),
+      h('span', { class: 'timer', id: 'timer' }, '00:00'));
+  }
 
   for (const f of S.fields) {
     if (S.saved[f.key] != null) setVal(f, S.saved[f.key]);
@@ -1485,7 +1449,7 @@ function renderBar() {
       h('button', { class: 'btn', onclick: showResultModal }, '📋 Отчёт'),
       hasMistakes ? h('button', { class: 'btn', onclick: retryMistakes }, '↻ Перерешать ошибки') : null,
       h('button', { class: 'btn', onclick: resetAll }, 'Заново'),
-      h('button', { class: 'btn primary', onclick: () => { $('#next-box').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#next-json').focus(), 400); } }, '→ JSON повторения'),
+      S.rec && S.rec.daily ? null : h('button', { class: 'btn primary', onclick: () => { $('#next-box').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#next-json').focus(), 400); } }, '→ JSON повторения'),
     ];
   }
   slot.replaceChildren(h('div', { class: 'bar' }, content));
@@ -1769,7 +1733,7 @@ function buildReport() {
   }
   if (!mistakes.length && !reviews.length && !essays.length) L.push('Ошибок нет! 🎉\n');
   L.push('=== ИНСТРУКЦИЯ ДЛЯ ИИ ===');
-  L.push(reviewPrompt(meta.level || perLang().level, (meta.round || 1) + 1));
+  L.push(S.rec && S.rec.daily ? dailyTutorPrompt(meta) : reviewPrompt(meta.level || perLang().level, (meta.round || 1) + 1));
   return L.join('\n');
 }
 
@@ -1822,7 +1786,9 @@ function showResultModal() {
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: closeModal }, 'Смотреть ответы')),
     pre,
-    h('p', { class: 'small muted', style: 'margin-bottom:0' }, 'Когда ИИ пришлёт разбор и JSON — вставьте его в блок «Следующий раунд» внизу страницы.'),
+    h('p', { class: 'small muted', style: 'margin-bottom:0' }, S.rec && S.rec.daily
+      ? 'Вставьте отчёт в чат с ИИ (ChatGPT, Claude…) — он разберёт ошибки и ваши предложения как репетитор.'
+      : 'Когда ИИ пришлёт разбор и JSON — вставьте его в блок «Следующий раунд» внизу страницы.'),
   );
 }
 

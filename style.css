@@ -350,7 +350,7 @@ pre.report { white-space: pre-wrap; background: var(--surface-2); border: 1px so
   .progress { width: 70px; }
 }
 
-/* ---------------------------------------------------------------- навигация, тема, учебник */
+/* ---------------------------------------------------------------- навигация, тема, темы */
 .topbar-center .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .chips-box { margin: 2px 0 10px; }
 .chips-box summary { cursor: pointer; margin-bottom: 6px; user-select: none; }
@@ -399,3 +399,20 @@ pre.report { white-space: pre-wrap; background: var(--surface-2); border: 1px so
   .today-step { flex-direction: column; align-items: stretch; }
   .col-r { align-items: stretch; text-align: left; }
 }
+
+/* ---------- Слова дня ---------- */
+.daily-head .row { align-items: center; gap: 8px; flex-wrap: wrap; }
+.daily-head .row > div { flex: 1; text-align: center; min-width: 180px; }
+.day-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 12px; }
+.day-pill { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, var(--surface));
+  color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
+.day-pill b { font-size: 13px; }
+.day-pill span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.day-pill .pct { font-weight: 600; min-width: 0; text-align: center; }
+
+.day-pill:hover:not(:disabled) { border-color: var(--accent); }
+.day-pill.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.day-pill.on b { color: var(--accent); }
+.day-pill.future, .day-pill:disabled { opacity: .45; cursor: default; }
+@media (max-width: 560px) { .day-pill span:not(.pct) { display: none; } }

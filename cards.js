@@ -1,6 +1,6 @@
 'use strict';
 /* Карточки: интервальное повторение словаря.
-   - Недельные курсы (decks/*.js): как в «1100 Words» — 4 дня по 5 новых слов + 5-й день повторения недели.
+   - Недельные курсы (decks/*.js): 4 дня по 5 новых слов + 5-й день повторения недели.
    - Мои колоды: из словаря теста (кнопка «В карточки») или от ИИ (промт «Набор слов по теме»).
    - Повторение по интервалам (Leitner/SM-2 упрощённо): Не помню / Трудно / Помню / Легко.
    Хранение — в localStorage (через DB из store.js), входит в резервную копию.
@@ -241,7 +241,8 @@ function renderCards() {
   $('#bar-slot').replaceChildren();
   $('#topbar-center').replaceChildren(
     h('a', { class: 'btn sm', href: '#' }, '📝 Тесты'),
-    h('a', { class: 'btn sm on', href: '#cards' }, '🗂 Карточки'));
+    h('a', { class: 'btn sm on', href: '#cards' }, '🗂 Карточки'),
+    h('a', { class: 'btn sm', href: '#daily' }, '📅 Слова дня · EN'));
   document.title = `Карточки — ${TL.name} — Language Workbook`;
   const lang = TL.code;
   const srs = cardsDB.srs();
@@ -401,21 +402,9 @@ function renderAiDeckCard() {
   const lang = TL.code;
   const p = perLang();
   const topics = (isZh() ? TOPICS.hsk : TOPICS.cefr)[p.level] || [];
-  const units = (COURSES[lang] || []).filter((c) => c.kind !== 'grammar');
-  const topicInp = h('input', { class: 'txt', placeholder: 'Тема, например: «Путешествия» или юнит учебника', value: p.deckTopic || '' });
+  const topicInp = h('input', { class: 'txt', placeholder: 'Тема, например: «Путешествия»', value: p.deckTopic || '' });
   topicInp.addEventListener('input', () => { p.deckTopic = topicInp.value; saveSettings(); });
   const chips = h('div', { class: 'chips' }, topics.map((tp) => h('button', { class: 'chip btnlike', onclick: () => { topicInp.value = tp; p.deckTopic = tp; saveSettings(); } }, tp)));
-  const unitSel = units.length ? h('select', { class: 'sel' },
-    h('option', { value: '' }, '…или юнит учебника'),
-    units.map((c) => h('optgroup', { label: `${c.title} (${c.level})` }, c.units.map((u, i) => h('option', { value: `${c.id}|${i}` }, `${(c.start || 1) + i}. ${u.title}`))))) : null;
-  if (unitSel) unitSel.addEventListener('change', () => {
-    const [cid, i] = unitSel.value.split('|');
-    const c = units.find((x) => x.id === cid);
-    if (!c) return;
-    const u = c.units[+i];
-    topicInp.value = c.kind === 'course' ? `${u.title} — ${u.topic}` : `${u.title} (${c.title}, юнит ${(c.start || 1) + +i})`;
-    p.deckTopic = topicInp.value; saveSettings();
-  });
   const countSel = h('select', { class: 'sel', style: 'width:auto' }, [15, 20, 30, 40].map((n) => h('option', { value: n, selected: n === 20 }, n)));
   const area = h('textarea', { class: 'big', style: 'min-height:90px', placeholder: 'Вставьте ответ ИИ с JSON колоды…' });
   const err = h('div');
@@ -432,7 +421,6 @@ function renderAiDeckCard() {
     h('h2', null, 'Набор слов по теме через ИИ'),
     h('p', { class: 'sub' }, `ИИ составит колоду (${TL.name.toLowerCase()}, уровень ${p.level}) — она попадёт в «Мои колоды» и в ежедневное повторение.`),
     h('div', { class: 'row' }, topicInp),
-    unitSel ? h('div', { class: 'row' }, unitSel) : null,
     h('div', { class: 'row' }, chips),
     h('div', { class: 'row' },
       h('label', { class: 'small muted' }, 'Слов: ', countSel),

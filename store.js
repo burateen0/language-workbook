@@ -128,6 +128,7 @@ const store = {
       tests: store.ids().map(store.get).filter(Boolean),
       attempts: store.attempts(),
       bank: store.bank(),
+      cards: { decks: DB.read('cards:decks', []), srs: DB.read('cards:srs', {}), plans: DB.read('cards:plans', {}) },
     };
   },
 
@@ -150,12 +151,24 @@ const store = {
     const bkey = (m) => `${m.test_id}|${m.date}|${m.context}|${m.user}`;
     const hb = new Set(store.bank().map(bkey));
     DB.write('bank', [...store.bank(), ...(data.bank || []).filter((m) => !hb.has(bkey(m)))].slice(-800));
+    if (data.cards) {
+      const decks = DB.read('cards:decks', []);
+      const dids = new Set(decks.map((d) => d.id));
+      for (const d of data.cards.decks || []) if (d && d.id && !dids.has(d.id)) decks.push(d);
+      DB.write('cards:decks', decks);
+      const srs = DB.read('cards:srs', {});
+      for (const [id, r] of Object.entries(data.cards.srs || {})) if (!srs[id] || (r.last || '') > (srs[id].last || '')) srs[id] = r;
+      DB.write('cards:srs', srs);
+      const plans = DB.read('cards:plans', {});
+      for (const [id, pl] of Object.entries(data.cards.plans || {})) if (!plans[id] || (pl.step || 0) > (plans[id].step || 0)) plans[id] = pl;
+      DB.write('cards:plans', plans);
+    }
     return added;
   },
 
   wipe() {
     for (const id of store.ids()) DB.remove('test:' + id);
-    ['tests', 'attempts', 'bank'].forEach(DB.remove);
+    ['tests', 'attempts', 'bank', 'cards:decks', 'cards:srs', 'cards:plans'].forEach(DB.remove);
   },
 };
 

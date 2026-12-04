@@ -6,7 +6,9 @@
      Сб — практика по неделе (Sensible Sentences, идиомы в контексте, слово по определению);
      Вс — Words in Context + накопительное повторение прошлых недель.
    Страница дня — обычный тест движка (id daily-YYYY-MM-DD), поэтому работают проверка, банк ошибок и отчёт для ИИ.
-   Данные: decks/en_words.js (слова и переводы), decks/en_daily_*.js (тексты, предложения, определения, идиомы). */
+   Данные: decks/en_words.js (слова и переводы), decks/en_daily_*.js (свои тексты-заглушки).
+   Учебник: пользователь один раз загружает свой файл en_book.json (делается из его PDF скриптом tools/book_to_json.py);
+   он хранится только в браузере (localStorage) и заменяет заглушки текстами и упражнениями учебника. */
 
 const DAILY_START = '2026-11-30';
 const DAILY_V = 3; // версия генератора: при изменении страницы дней пересобираются
@@ -26,24 +28,60 @@ function fmtLong(date) {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/* ---------- учебник (личный файл пользователя, только в его браузере) */
+const isEnBook = (o) => !!(o && String(o.schema || '').startsWith('en-book') && o.weeks);
+let _book;
+function enBook() {
+  if (!_book) _book = DB.read('en_book', null);
+  return isEnBook(_book) ? _book : null;
+}
+function setEnBook(b) {
+  if (b) DB.write('en_book', b); else DB.remove('en_book');
+  _book = b || null;
+  for (const k of Object.keys(_weekCache)) delete _weekCache[k];
+}
+const dailyVer = () => DAILY_V + (enBook() ? '-b' + (enBook().stamp || 1) : '');
+function loadBookFile() {
+  const inp = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!isEnBook(data)) throw new Error('это не файл учебника (нужен en_book.json)');
+      setEnBook(data);
+      toast(`Учебник загружен: ${Object.keys(data.weeks).length} недель`);
+      route();
+    } catch (e) { toast('Не удалось загрузить: ' + e.message); }
+  };
+  document.body.append(inp);
+  inp.click();
+  setTimeout(() => inp.remove(), 60000);
+}
+
 /* ---------- данные недели */
 const _weekCache = {};
 function dailyWeek(wi) {
   if (_weekCache[wi]) return _weekCache[wi];
   const raw = window.EN_WORDS.weeks[wi];
-  const texts = (window.EN_DAILY || {})[wi + 1] || [];
+  const bw = enBook() ? enBook().weeks[wi + 1] : null;
+  const texts = (bw && bw.days) || (window.EN_DAILY || {})[wi + 1] || [];
   const days = raw.map((str, di) => {
     const cards = parseDayStr(str, `en-words:${wi + 1}.${di + 1}`);
     const words = cards.filter((c) => !c.idiom);
     const idiom = cards.find((c) => c.idiom) || null;
     const tx = texts[di] || null;
     if (tx) {
-      words.forEach((w, k) => { w.def = (tx.d || [])[k] || ''; });
+      const order = (tx.w || []).map((x) => x.toLowerCase());
+      words.forEach((w, k) => {
+        const j = order.indexOf(w.w.replace(/\(.*?\)/g, '').trim().toLowerCase());
+        w.def = (tx.d || [])[j >= 0 ? j : k] || '';
+      });
       if (idiom && tx.i) { idiom.def = tx.i[0]; idiom.ex = tx.i[1]; }
     }
     return { n: di + 1, words, idiom, tx };
   });
-  return (_weekCache[wi] = { n: wi + 1, days });
+  return (_weekCache[wi] = { n: wi + 1, days, book: bw });
 }
 const weekWords = (w) => w.days.flatMap((d) => d.words);
 const weekIdioms = (w) => w.days.map((d) => d.idiom).filter(Boolean);
@@ -105,6 +143,28 @@ function ownSentences(id, words) {
   };
 }
 
+/* Wordsearch: рассказ с 5 пропусками; подсказка — из какого дня слово */
+function wordsearchTask(id, ws, words) {
+  const ord = (c) => ((c.match(/\d+/) || [''])[0]);
+  let k = 0;
+  const sentences = ws.text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [ws.text];
+  const items = [];
+  let buf = '', answers = [];
+  for (const sn of sentences) {
+    buf += sn.replace(/___/g, () => { const c = ws.clues[k] ? ` (day ${ord(ws.clues[k])})` : ''; answers.push([ws.answers[k]]); k++; return '___' + c; });
+    if (answers.length && buf.length > 120) { items.push({ text: buf.trim(), answers }); buf = ''; answers = []; }
+  }
+  if (buf.trim()) {
+    if (answers.length || !items.length) items.push({ text: buf.trim(), answers });
+    else items[items.length - 1].text += ' ' + buf.trim();
+  }
+  return {
+    id, type: 'gap_fill', title: `Wordsearch: ${ws.title}`, box: words.map((w) => w.w),
+    instruction: 'Use one of the new words you learned this week for each blank · вставьте слово недели. В скобках — день, из которого слово.',
+    items,
+  };
+}
+
 function buildDailyTest(date) {
   const info = dailyInfo(date);
   const week = dailyWeek(info.week);
@@ -130,14 +190,14 @@ function buildDailyTest(date) {
     if (day.tx && day.tx.s) {
       lex.push({
         id: 'A', type: 'gap_fill', title: 'Sample Sentences', box: words.map((w) => w.w),
-        instruction: 'Прочитайте текст дня (слева) и вставьте новые слова. Иногда нужно изменить окончание: -s, -ed, -ing, -ly.',
+        instruction: week.book ? 'On the basis of the paragraph (слева), use your new words in the following sentences. Иногда нужно изменить окончание: -s, -ed, -ing, -ly.' : 'Прочитайте текст дня (слева) и вставьте новые слова. Иногда нужно изменить окончание: -s, -ed, -ing, -ly.',
         items: day.tx.s.map(parseSentence),
       });
     } else {
       lex.push(typeByDefinition('A', 'Перевод → слово', words.map((w) => ({ ...w, def: w.ru }))));
     }
     lex.push({
-      id: 'B', type: 'matching', title: 'Definitions', instruction: 'Сопоставьте новые слова с определениями.',
+      id: 'B', type: 'matching', title: 'Definitions', instruction: week.book ? 'Match the new words with their meanings · сопоставьте слова с определениями.' : 'Сопоставьте новые слова с определениями.',
       items: words.map((w) => ({ left: w.w, answer: defOf(w) })),
     });
     lex.push({
@@ -169,7 +229,14 @@ function buildDailyTest(date) {
     grammar_notes = idiomNotes(idioms);
     const sentences = week.days.flatMap((d) => (d.tx && d.tx.s ? d.tx.s.map((s, k) => ({ ...parseSentence(s), word: d.words[k] })) : []));
     const half = seededShuffle(sentences, 'half' + week.n);
-    if (info.dow === 4) {
+    const bk = week.book;
+    if (info.dow === 4 && bk && bk.review && bk.review.words.length) {
+      sections = [
+        { title: `Review · Week ${week.n}`, tasks: [{ id: 'A', type: 'matching', title: 'Review Words', instruction: 'Match the best possible definition with the word you have studied · сопоставьте слова недели с определениями.', items: bk.review.words.map(([left, answer]) => ({ left, answer })) }] },
+        { title: 'Idioms', tasks: [{ id: 'B', type: 'matching', title: 'Idioms', instruction: 'Сопоставьте идиомы недели со значениями.', items: bk.review.idioms.map(([left, answer]) => ({ left, answer })) }] },
+        { title: 'Перевод', tasks: [typeByDefinition('C', 'Перевод → слово', seededShuffle(words, seed + 'r').slice(0, 6).map((w) => ({ ...w, def: w.ru })))] },
+      ];
+    } else if (info.dow === 4) {
       sections = [
         { title: `Review · Week ${week.n}`, tasks: matchingChunks('A', 'Review Words', 'Сопоставьте слова недели с определениями.', words.map((w) => ({ left: w.w, answer: defOf(w) })), 7, seed) },
         { title: 'Idioms', tasks: [{ id: 'B', type: 'matching', title: 'Review Idioms', instruction: 'Сопоставьте идиомы недели со значениями.', items: idioms.map((c) => ({ left: c.w, answer: c.def || c.ru })) }] },
@@ -178,8 +245,12 @@ function buildDailyTest(date) {
     } else if (info.dow === 5) {
       const pick = half.slice(0, 10);
       const pool = words.map((w) => w.w);
+      const bookSS = bk && bk.sensible && bk.sensible.length ? {
+        id: 'A', type: 'multiple_choice', title: 'Sensible Sentences?', instruction: 'Choose the word that makes sense in each of the sentences · выберите слово, подходящее по смыслу. «yes / no» — имеет ли предложение смысл.',
+        items: bk.sensible.map((x) => ({ question: x.yn ? `${x.q} — Does this sentence make sense?` : x.q, options: x.options, answer: x.answer })),
+      } : null;
       sections = [
-        { title: 'Sensible Sentences', tasks: [{
+        { title: 'Sensible Sentences', tasks: [bookSS || {
           id: 'A', type: 'multiple_choice', title: 'Sensible Sentences', instruction: 'Какое слово подходит по смыслу? (В предложении оно может стоять в другой форме.)',
           items: pick.map((s, k) => ({ question: s.text, options: seededShuffle([s.word.w, ...seededShuffle(pool.filter((x) => x !== s.word.w), seed + k).slice(0, 2)], seed + 'p' + k), answer: s.word.w,
             explanation: `Ответ в предложении: ${s.answers[0][0]}` })),
@@ -196,7 +267,9 @@ function buildDailyTest(date) {
     } else {
       const pick = half.slice(10, 20).length ? half.slice(10, 20) : half.slice(0, 10);
       const prev = earlierWords(info, 8, true);
-      sections = [
+      sections = [];
+      if (bk && bk.ws) sections.push({ title: `Wordsearch · ${bk.ws.title}`, tasks: [wordsearchTask('W', bk.ws, words)] });
+      sections.push(
         { title: 'Words in Context', tasks: [{
           id: 'A', type: 'gap_fill', title: 'Words in Context', box: [...new Set(pick.map((s) => s.word.w))],
           instruction: 'Вставьте слова недели (в нужной форме).', items: pick.map(({ text: t, answers }) => ({ text: t, answers })),
@@ -204,8 +277,7 @@ function buildDailyTest(date) {
         { title: prev.length ? 'Накопительное повторение' : 'Повторение недели', tasks: [
           typeByDefinition('B', prev.length ? 'Слова прошлых недель' : 'Слова недели', prev.length ? prev : seededShuffle(words, seed + 'b').slice(0, 8)),
           ownSentences('C', seededShuffle(words, seed + 'own').slice(0, 3)),
-        ] },
-      ];
+        ] });
     }
   }
   return { schema: 'workbook/v2', language: 'en', meta, text, review: null, vocabulary, grammar_notes, sections: sections.filter((s) => s.tasks.length) };
@@ -221,8 +293,8 @@ async function openDaily(date) {
   if (date < DAILY_START) date = DAILY_START;
   const id = 'daily-' + date;
   let rec = store.get(id);
-  if (!rec || rec.v !== DAILY_V) {
-    rec = { id, lang: 'en', daily: date, v: DAILY_V, created: nowIso(), parent_id: null, root_id: id, test: buildDailyTest(date) };
+  if (!rec || rec.v !== dailyVer()) {
+    rec = { id, lang: 'en', daily: date, v: dailyVer(), created: nowIso(), parent_id: null, root_id: id, test: buildDailyTest(date) };
     DB.write('test:' + id, rec);
     if (!store.ids().includes(id)) DB.write('tests', [...store.ids(), id]);
   }
@@ -253,7 +325,13 @@ function dailyHeader(date) {
       date !== today ? h('button', { class: 'btn sm primary', onclick: () => go(today) }, 'Сегодня') : null,
       h('button', { class: 'btn sm', disabled: addDays(date, 1) > today, onclick: () => go(addDays(date, 1)) }, 'Завтра ›')),
     strip,
-    info.dow >= 4 ? h('p', { class: 'small muted', style: 'margin:8px 0 0' }, 'Слева — все тексты, слова и идиомы этой недели (вкладки «Текст», «Словарь», «Идиомы»).') : null);
+    info.dow >= 4 ? h('p', { class: 'small muted', style: 'margin:8px 0 0' }, 'Слева — все тексты, слова и идиомы этой недели (вкладки «Текст», «Словарь», «Идиомы»).') : null,
+    enBook()
+      ? h('p', { class: 'small muted', style: 'margin:8px 0 0' }, '📖 Тексты и упражнения — из вашего учебника (файл хранится только в этом браузере). ',
+          h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (confirm('Убрать учебник из этого браузера? Останутся встроенные тексты.')) { setEnBook(null); route(); } } }, 'Убрать'))
+      : h('div', { class: 'notice info', style: 'margin:10px 0 0' },
+          h('div', null, h('b', null, '📖 Сейчас показаны встроенные тексты. '), 'Чтобы на странице были тексты и упражнения из вашего учебника, загрузите файл ', h('code', null, 'en_book.json'), ' (один раз на каждом устройстве; он остаётся только в браузере).'),
+          h('button', { class: 'btn sm primary', style: 'margin-top:8px', onclick: loadBookFile }, '📖 Загрузить учебник')));
 }
 
 function dailyTutorPrompt(meta) {

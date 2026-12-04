@@ -903,6 +903,12 @@ async function openFromJson(raw, parentId, errBox) {
   errBox.replaceChildren();
   try {
     const parsed = parseLenient(raw);
+    if (isEnBook(parsed)) {
+      setEnBook(parsed);
+      toast(`Учебник загружен: ${Object.keys(parsed.weeks).length} недель — открываю «Слова дня»`);
+      location.hash = '#daily';
+      return;
+    }
     if (String(parsed.schema || '').startsWith('deck') || (Array.isArray(parsed.cards) && !parsed.sections)) {
       const { lang: l, deck, added } = importDeckJson(parsed, TL.code);
       toast(`Это набор карточек: колода «${deck.title}», добавлено ${added}`);

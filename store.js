@@ -129,7 +129,6 @@ const store = {
       attempts: store.attempts(),
       bank: store.bank(),
       cards: { decks: DB.read('cards:decks', []), srs: DB.read('cards:srs', {}), plans: DB.read('cards:plans', {}) },
-      en_book: DB.read('en_book', null),
     };
   },
 
@@ -164,13 +163,12 @@ const store = {
       for (const [id, pl] of Object.entries(data.cards.plans || {})) if (!plans[id] || (pl.step || 0) > (plans[id].step || 0)) plans[id] = pl;
       DB.write('cards:plans', plans);
     }
-    if (data.en_book && data.en_book.weeks && !DB.read('en_book', null)) DB.write('en_book', data.en_book);
     return added;
   },
 
   wipe() {
     for (const id of store.ids()) DB.remove('test:' + id);
-    ['tests', 'attempts', 'bank', 'cards:decks', 'cards:srs', 'cards:plans', 'en_book'].forEach(DB.remove);
+    ['tests', 'attempts', 'bank', 'cards:decks', 'cards:srs', 'cards:plans'].forEach(DB.remove);
   },
 };
 
